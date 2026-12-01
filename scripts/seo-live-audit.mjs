@@ -6,6 +6,7 @@
  */
 import fs from 'node:fs';
 import {assessPreviewRoute} from './seo-preview-policy.mjs';
+import {allowedByRobots,SEARCH_BOTS,USER_BOTS} from './robots-policy.mjs';
 
 const ORIGIN='https://3dprintcostcalculator.org';
 const PREVIEW='https://3d-printing-1r7.pages.dev';
@@ -74,7 +75,16 @@ for(let i=0;i<ROUTES.length;i++){
  details.push({route,status:r.status,robots,canonical,head:title.length+' chars',schema:schemaOk?'yes':'no'});
 }
 const robot=fetched[ROUTES.length],map=fetched[ROUTES.length+1],notfound=fetched[ROUTES.length+3],preview=fetched[ROUTES.length+4];
-if(robot.status!==200||/Disallow:\s*\/\s*$/m.test(robot.text))fail('robots.txt unavailable or blocks all crawlers');
+if(robot.status!==200||!/^\s*User-agent:/im.test(robot.text))fail('robots.txt unavailable or invalid');
+const crawlerPolicy=[];
+if(production&&robot.status===200){
+ for(const agent of [...SEARCH_BOTS,...USER_BOTS]){
+  const denied=ROUTES.filter(route=>!allowedByRobots(robot.text,agent,route));
+  crawlerPolicy.push(agent+': '+(denied.length?'DENIED '+denied.join(', '):'allowed by published robots.txt'));
+  if(denied.length&&SEARCH_BOTS.includes(agent))block(agent+' robots.txt denies '+denied.join(', '));
+  else if(denied.length)warn(agent+' robots.txt denies '+denied.join(', '));
+ }
+}
 if(map.status!==200)fail('sitemap.xml not HTTP 200');
 const locs=[...map.text.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m=>m[1]);
 if(production){
@@ -101,6 +111,7 @@ const report=[
  '|---|---:|---|---|---|---|',
  ...details.map(d=>'| '+d.route+' | '+d.status+' | '+d.robots+' | '+(d.canonical===ORIGIN+d.route?'correct':'incorrect')+' | '+d.head+' | '+d.schema+' |'),
  '',
+ 'Crawler policy (robots.txt only; not WAF or verified bot traffic):', ...crawlerPolicy,
  'Sitemap URLs: '+locs.length+'; expected after release: '+ROUTES.length,
  'robots.txt includes production sitemap: '+robot.text.includes('Sitemap: '+ORIGIN+'/sitemap.xml'),
  'Preview aliases: '+previewAssessments.map((item,i)=>previewRoutes[i]+' '+(item.ok?'SAFE':'UNSAFE')+' ['+item.detail+']').join('; '),

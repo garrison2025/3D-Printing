@@ -32,10 +32,16 @@ Official canonical: https://3dprintcostcalculator.org/ . The custom domain is al
 
 | Item | Status | Evidence |
 |---|---|---|
-| Real tools, indexability, canonicals and 12-URL sitemap | Done | Hosted SEO checks |
+| Real tools, indexability, canonicals and 13-URL sitemap | Done | Hosted SEO checks |
 | Clear cost-versus-quote intent, public methods and publishing-brand attribution | In GitHub; deploy/CI verification needed | 2026-11-03 changes |
 | GSC property, index coverage, genuine clicks and query impressions | Not verified | Requires Search Console authorization/data |
 | WWW / pages.dev 301 redirect | Not changed | Requires Cloudflare account-level Bulk Redirect configuration |
 | Third-party backlinks / external AI citations | Not verified | Requires independently observable placements |
 
 Google guidance: https://developers.google.com/search/docs/appearance/ai-features
+
+## 2026-12-01 verification
+
+Public-network CI run 46604982371 checked all 13 canonical routes (HTTP 200, self-canonical, index/follow, matching WebPage JSON-LD), exactly 13 sitemap URLs and safe preview aliases. Named Google, Bing, OpenAI, Anthropic and Perplexity search/user agents were allowed by the fetched robots.txt. This is not verified-bot WAF access. All 172 unit tests passed, but WebKit installation failed on ubuntu-latest (Ubuntu 26.04); pin Ubuntu 24.04 rather than remove browser tests. Production Lighthouse must include its SEO category; staging remains excluded. The live audit must use named crawler policies, not reject unrelated training crawler restrictions. Historical workbook HTTP 503 requires a fresh live download check.
+
+Google generative AI guidance: https://developers.google.com/search/docs/fundamentals/ai-optimization-guide . Use unique reproducible calculations and Search Console's generative AI performance report where available; no special AI markup is required.

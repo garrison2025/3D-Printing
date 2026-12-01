@@ -23,3 +23,12 @@ test('performance release gate uses three measured mobile Lighthouse samples, no
  assert.match(report,/mobileMedian>=95/);
  assert.match(report,/PERFORMANCE RELEASE GATE FAILED/);
 });
+
+test('production measures SEO separately and uses WebKit-compatible runners',()=>{
+ const quality=fs.readFileSync(new URL('../.github/workflows/quality.yml',import.meta.url),'utf8');
+ assert.match(quality,/runs-on: ubuntu-24\.04/);
+ assert.match(flow,/runs-on: ubuntu-24\.04/);
+ assert.match(flow,/categories="\$categories,seo"/);
+ assert.match(report,/x\.seo>=95/);
+ assert.match(flow,/seo-live-audit\.mjs --strict/);
+});
