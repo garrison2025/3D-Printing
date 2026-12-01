@@ -24,3 +24,9 @@ test('repeated specific groups combine and match case-insensitively',()=>{
  assert.equal(allowedByRobots(text,'Bingbot','/'),false);
  assert.equal(allowedByRobots(text,'Bingbot','/filament-cost-calculator/'),true);
 });
+
+test('empty disallow ends the group but does not restrict access',()=>{
+ const text='User-agent: Googlebot\nDisallow:\nUser-agent: GPTBot\nDisallow: /\n';
+ assert.equal(allowedByRobots(text,'Googlebot','/'),true);
+ assert.equal(allowedByRobots(text,'GPTBot','/'),false);
+});

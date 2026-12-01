@@ -7,10 +7,11 @@ export function allowedByRobots(text, agent, pathname='/') {
   const line=raw.split('#')[0].trim(), i=line.indexOf(':'); if(i<0)continue;
   const key=line.slice(0,i).trim().toLowerCase(), val=line.slice(i+1).trim();
   if(key==='user-agent'){
-   if(!group||group.rules.length){group={agents:[],rules:[]};groups.push(group);}
+   if(!group||group.hasRule){group={agents:[],rules:[],hasRule:false};groups.push(group);}
    if(val)group.agents.push(val.toLowerCase());
-  }else if(group&&(key==='allow'||key==='disallow')&&val.startsWith('/')){
-   group.rules.push({allow:key==='allow',pattern:val});
+  }else if(group&&(key==='allow'||key==='disallow')){
+   group.hasRule=true;
+   if(val.startsWith('/'))group.rules.push({allow:key==='allow',pattern:val});
   }
  }
  const token=agent.toLowerCase();
