@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 const root=new URL('../',import.meta.url);
 const read=(file)=>fs.readFileSync(new URL(file,root),'utf8');
-let html=read('dist/index.html');
+let html=read('dist/index.html').replace(/<!-- adsterra-social-bar:start -->[\s\S]*?<!-- adsterra-social-bar:end -->/g,'');
 const css=read('dist/assets/site-bundle.css');
 const engine=read('dist/assets/calculations.mjs').replaceAll('export const ','const ').replaceAll('export function ','function ');
 const cash=read('dist/assets/quote-precision.mjs').replaceAll('export function ','function ');

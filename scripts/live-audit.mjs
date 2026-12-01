@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {ownerEmailVisible} from './owner-email-visibility.mjs';
 import {allowedByRobots,SEARCH_BOTS} from './robots-policy.mjs';
+import {SOCIAL_BAR_SRC} from '../src/assets/adsterra-social-bar.mjs';
 const origin=new URL(process.argv[2]||'https://3d-printing-1r7.pages.dev').origin;
 const mode=process.argv[3]||'staging';
 if(!['staging','production'].includes(mode))throw Error('Mode must be staging or production');
@@ -30,6 +31,7 @@ for(const route of routes){
   check(staging?/noindex/i.test(r.response.headers.get('x-robots-tag')||''):!/noindex/i.test(r.response.headers.get('x-robots-tag')||''),route+' header matches '+mode);
   const m=r.content.match(/<link rel="canonical" href="([^"]+)"/i);
   check(allowedCanonicalOrigins.some(x=>m?.[1]===x+route),route+' canonical points to an approved origin');
+  if(!staging && process.env.DISABLE_ADSTERRA!=='1')check(r.content.includes('<template id="adsterra-social-bar-template"><script data-cfasync="false" src="'+SOCIAL_BAR_SRC+'"></script></template>'),route+' includes inert Adsterra placement');
   if(route==='/')check(r.content.includes('id="cost-form"'), 'home page includes calculator');
   if(route==='/3d-print-pricing-calculator/')check(r.content.includes('data-pricing-calculator')&&r.content.includes('id="price-quote-results"'),'dedicated price tool has actual form and live results');
   const graphMatch=r.content.match(/<script type="application\/ld\+json">([^<]+)<\/script>/i);
