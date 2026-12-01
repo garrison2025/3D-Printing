@@ -6,7 +6,7 @@ export const ANSWERS = Object.freeze({
   '/': {
     question: 'How is the cost of a 3D print calculated?',
     answer: 'For an FDM print, add filament, electricity, allocated printer usage, user-entered maintenance reserve and active preparation labor for one print attempt. Divide that attempt cost by (1 − whole-plate failure probability), divide by the successful items per plate, then add per-item finishing. Pricing also accounts for the quantity sold, shipping, packaging, optional once-per-order design overhead, platform fees and a chosen margin.',
-    detail: 'A worked example using 100 g of a $25 / 1,000 g spool, 8 hours, 120 W, and the explicitly stated labor and failure assumptions gives $6.7872 per successful item before order-level fees.'
+    detail: 'Illustrative example: 100 g from a $25 / 1,000 g spool, 8 hours at 120 W and $0.18/kWh, a $400 printer over 4,000 productive hours, 10 minutes of preparation at $15/hour, 5% whole-plate failure probability, one usable item per plate and $0.50 finishing give $6.7872 per successful item before order-level fees. Maintenance reserve is zero in this example.'
   },
   '/filament-cost-calculator/': {
     question: 'How do you calculate filament cost per gram and per 3D print?',
