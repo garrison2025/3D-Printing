@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {ownerEmailVisible} from './owner-email-visibility.mjs';
+import {allowedByRobots,SEARCH_BOTS} from './robots-policy.mjs';
 const origin=new URL(process.argv[2]||'https://3d-printing-1r7.pages.dev').origin;
 const mode=process.argv[3]||'staging';
 if(!['staging','production'].includes(mode))throw Error('Mode must be staging or production');
@@ -51,7 +52,7 @@ try{
  const r=await request('/robots.txt');
  check(r.response.status===200,'robots responds HTTP 200');
  check(staging?!r.content.includes('Sitemap:'):r.content.includes('Sitemap: '+origin+'/sitemap.xml'),'robots sitemap matches '+mode);
- check(!/Disallow:\s*\/\s*$/m.test(r.content),'robots does not prohibit full site');
+ if(!staging)for(const agent of SEARCH_BOTS)for(const route of routes)check(allowedByRobots(r.content,agent,route),agent+' robots permits '+route);
 }catch(err){check(false,'robots fetch failed: '+err.message)}
 try{
  const r=await request('/sitemap.xml');

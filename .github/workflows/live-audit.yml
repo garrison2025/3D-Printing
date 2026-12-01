@@ -23,7 +23,7 @@ permissions:
 jobs:
   smoke:
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Pinned for Playwright WebKit compatibility
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,6 +48,9 @@ jobs:
           done
           echo "Live deployment did not pass the release gate."
           exit 1
+      - name: Validate production SEO and named crawler rules after deployment
+        if: ${{ (inputs.mode || 'production') == 'production' && (inputs.site_url || 'https://3dprintcostcalculator.org') == 'https://3dprintcostcalculator.org' }}
+        run: node scripts/seo-live-audit.mjs --strict
       - name: Install CI-only Chrome controller
         run: npm install --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1 axe-core@4.14.0 lighthouse@13.6.0
       - name: Browser QA on live Cloudflare target
@@ -82,12 +85,15 @@ jobs:
         if: ${{ !cancelled() && steps.deploy_smoke.outcome == 'success' }}
         env:
           SITE_URL: ${{ inputs.site_url || 'https://3dprintcostcalculator.org' }}
+          MODE: ${{ inputs.mode || 'production' }}
         run: |
           mkdir -p qa-lighthouse
-          npx --no-install lighthouse "$SITE_URL/" --quiet --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" --only-categories=performance,accessibility,best-practices --output=json --output-path=qa-lighthouse/home-mobile.json
-          npx --no-install lighthouse "$SITE_URL/" --quiet --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" --only-categories=performance,accessibility,best-practices --output=json --output-path=qa-lighthouse/home-mobile-2.json
-          npx --no-install lighthouse "$SITE_URL/" --quiet --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" --only-categories=performance,accessibility,best-practices --output=json --output-path=qa-lighthouse/home-mobile-3.json
-          npx --no-install lighthouse "$SITE_URL/" --quiet --preset=desktop --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" --only-categories=performance,accessibility,best-practices --output=json --output-path=qa-lighthouse/home-desktop.json
+          categories=performance,accessibility,best-practices
+          if [ "$MODE" = production ]; then categories="$categories,seo"; fi
+          npx --no-install lighthouse "$SITE_URL/" --quiet --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" --only-categories="$categories" --output=json --output-path=qa-lighthouse/home-mobile.json
+          npx --no-install lighthouse "$SITE_URL/" --quiet --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" --only-categories="$categories" --output=json --output-path=qa-lighthouse/home-mobile-2.json
+          npx --no-install lighthouse "$SITE_URL/" --quiet --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" --only-categories="$categories" --output=json --output-path=qa-lighthouse/home-mobile-3.json
+          npx --no-install lighthouse "$SITE_URL/" --quiet --preset=desktop --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" --only-categories="$categories" --output=json --output-path=qa-lighthouse/home-desktop.json
           node scripts/lighthouse-report.mjs
       - name: Upload Lighthouse evidence
         if: always()

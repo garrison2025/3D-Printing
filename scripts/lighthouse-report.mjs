@@ -8,9 +8,10 @@ const checks=[
  ['home-mobile-3','Mobile sample 3'],
  ['home-desktop','Desktop']
 ];
+const production=process.env.MODE==='production';
 const report=['# Lighthouse laboratory report — PrintCost Studio','',
- 'Source: actual Chrome Lighthouse CLI against Cloudflare Pages staging. Not field Core Web Vitals.',
- 'SEO scores intentionally excluded: temporary preview has noindex, per owner request.',
+ 'Source: actual Chrome Lighthouse CLI against Cloudflare Pages. Not field Core Web Vitals.',
+ production?'SEO scores measured against production; not proof of actual indexing.':'SEO scores excluded: temporary preview has noindex.',
  'Mobile: three independent lab runs; use the median as the performance release gate to reduce transient CI noise.',''];
 function metric(a,k){const n=a?.[k]?.numericValue;return n==null?'N/A':k==='cumulative-layout-shift'?n.toFixed(3):Math.round(n)+' ms'}
 const rows=[];
@@ -21,7 +22,9 @@ for(const [file,label] of checks){
  if(lhr.runtimeError||!lhr.audits?.['largest-contentful-paint'])throw Error('Invalid Lighthouse run '+filename+': '+JSON.stringify(lhr.runtimeError));
  const cats=lhr.categories||{};
  const performance=score(cats.performance?.score),accessibility=score(cats.accessibility?.score),best=score(cats['best-practices']?.score);
- rows.push({file,label,performance,accessibility,best});
+ const seo=score(cats.seo?.score);
+ rows.push({file,label,performance,accessibility,best,seo});
+ if(production)report.push('SEO '+label+': '+format(seo)+'/100');
  report.push('## '+label+': performance '+format(performance)+'/100, accessibility '+format(accessibility)+'/100, best practices '+format(best)+'/100');
  report.push('FCP '+metric(lhr.audits,'first-contentful-paint')+'; LCP '+metric(lhr.audits,'largest-contentful-paint')+'; TBT '+metric(lhr.audits,'total-blocking-time')+'; CLS '+metric(lhr.audits,'cumulative-layout-shift'));
  report.push('Version '+String(lhr.lighthouseVersion||'unknown')+', final URL '+String(lhr.finalDisplayedUrl));
@@ -41,8 +44,10 @@ report.push('## Mobile median: performance '+format(mobileMedian)+'/100 (raw sam
 report.push('## Desktop: performance '+format(desktop?.performance)+'/100, accessibility '+format(desktop?.accessibility)+'/100, best practices '+format(desktop?.best)+'/100');
 report.push('Release threshold: mobile median >=95; desktop >=95; all measured accessibility and best-practices scores >=95.','');
 const healthy=mobileMedian!=null&&mobileMedian>=95&&desktop?.performance>=95&&rows.every(x=>x.accessibility!=null&&x.accessibility>=95&&x.best!=null&&x.best>=95);
+const seoHealthy=!production||rows.every(x=>x.seo!=null&&x.seo>=95);
+if(production)report.push(seoHealthy?'SEO RELEASE GATE PASSED':'SEO RELEASE GATE FAILED');
 report.push(healthy?'PERFORMANCE RELEASE GATE PASSED':'PERFORMANCE RELEASE GATE FAILED');
 const content=report.join('\n')+'\n';
 fs.writeFileSync('qa-lighthouse/summary.md',content);console.log(content);
 if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,content);
-if(!healthy)process.exitCode=1;
+if(!healthy||!seoHealthy)process.exitCode=1;
