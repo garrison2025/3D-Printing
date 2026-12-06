@@ -1,4 +1,4 @@
-import {DEFAULT_RUN,quoteRun,parseGcode,parse3mf,parseSTL,estimatedMeshGrams,gramsFromLength,MAX_FILE} from './workbench-engine.mjs';
+import {DEFAULT_RUN,quoteRun,quoteMixedOrder,parseGcode,parse3mf,parseSTL,estimatedMeshGrams,gramsFromLength,MAX_FILE} from './workbench-engine.mjs';
 import {emptyLibrary,sealLibrary,openLibrary,putRecord} from './workbench-vault.mjs';
 import {MATERIAL_EXAMPLES,PRINTER_EXAMPLES} from './workbench-catalog.mjs';
 const $=id=>document.getElementById(id),root=$('wb');
@@ -6,6 +6,7 @@ const keys=Object.keys(DEFAULT_RUN).filter(k=>k!=='allocation');
 const settingsKey='printcost.workbench.numeric.v1';
 const printerKeys=['watts','machine','life','maintenance','energy','labor'];
 let rows=[],imports=[],mesh=null,last=null,importGeneration=0;
+let batchRows=[],batchLast=null;
 function message(s){$('wb-status').textContent=s}
 function field(label,type,val,options={}){
  const wrap=document.createElement('label');wrap.className='wb-field';const span=document.createElement('span');span.textContent=label;wrap.append(span);
@@ -33,14 +34,15 @@ function update(){
   const table=$('wb-tiers');table.replaceChildren();for(const quantity of [...new Set([1,5,10,25,x.quantity])].sort((a,b)=>a-b)){const q=quoteRun({...x,quantity},r),tr=document.createElement('tr');for(const v of [quantity,q.runCount.toFixed(2),money(q.unit),money(q.profit)]){const td=document.createElement('td');td.textContent=String(v);tr.append(td)}table.append(tr)}
   for(const id of ['wb-export','wb-print','wb-backup'])$(id).disabled=false;
  }catch(e){last=null;set('wb-error',e.message);for(const id of ['wb-production','wb-unit','wb-profit'])set(id,'—');$('wb-breakdown').replaceChildren();$('wb-tiers').replaceChildren();for(const id of ['wb-export','wb-print','wb-backup'])$(id).disabled=true}
+ refreshBatch();
 }
-function changeProcess(){const resin=$('wb-process').value==='resin';set('wb-unit-hint',resin?'Amounts in mL; prices per litre. Enter cleaning, gloves and curing costs under production settings.':'Amounts in grams; prices per kg. Include purge, supports and waste only once.');$('wb-apply-files').disabled=resin||!imports.length||imports.some(x=>x.error||x.seconds===null||(!x.grams&&!x.metres));$('wb-use-mesh').disabled=resin||!mesh||!mesh.closed}
+function changeProcess(){const resin=$('wb-process').value==='resin';set('wb-unit-hint',resin?'Amounts in mL; prices per litre. Enter cleaning, gloves and curing costs under production settings.':'Amounts in grams; prices per kg. Include purge, supports and waste only once.');$('wb-apply-files').disabled=resin||!imports.length||imports.some(x=>x.error||x.seconds===null||(!x.grams&&!x.metres));$('wb-use-mesh').disabled=resin||!mesh||!mesh.closed;$('wb-batch-import').disabled=$('wb-apply-files').disabled}
 $('wb-process').addEventListener('change',()=>{replaceRows([{name:$('wb-process').value==='resin'?'Resin':'PLA',amount:100,waste:0,price:25}]);changeProcess();update();message('Process changed; example material replaced. Review all run settings.')});
 root.addEventListener('input',e=>{if(e.target.closest('#wb-materials')||keys.some(k=>e.target.id==='wb-'+k)||['wb-currency','wb-allocation'].includes(e.target.id))update()});
 root.addEventListener('change',e=>{if(['wb-currency','wb-allocation'].includes(e.target.id))update()});
 $('wb-add').addEventListener('click',()=>{try{materialLine('Material '+(rows.length+1));update()}catch(e){message(e.message)}});
 $('wb-files').addEventListener('change',async()=>{
- const generation=++importGeneration;imports=[];mesh=null;$('wb-mesh').hidden=true;$('wb-apply-files').disabled=true;$('wb-file-results').replaceChildren();
+ const generation=++importGeneration;imports=[];mesh=null;$('wb-mesh').hidden=true;$('wb-apply-files').disabled=true;$('wb-batch-import').disabled=true;$('wb-file-results').replaceChildren();
  const files=Array.from($('wb-files').files||[]);if(!files.length){set('wb-file-status','No files selected.');return}
  if(files.length>10||files.some(f=>f.size>MAX_FILE)||files.reduce((a,f)=>a+f.size,0)>128*1024*1024){set('wb-file-status','Limit: 10 files, 32 MiB per file and 128 MiB total.');return}
  set('wb-file-status','Reading files locally…');
@@ -169,3 +171,55 @@ $('wb-quote-logo').addEventListener('change',async()=>{
  try{const bitmap=await createImageBitmap(file);if(bitmap.width>4096||bitmap.height>4096){bitmap.close();throw Error('Logo dimensions exceed 4096 px.')}bitmap.close();logoUrl=URL.createObjectURL(file);img.src=logoUrl;img.hidden=false;message('Logo ready for print.')}catch(e){message('Could not read logo: '+e.message)}
 });
 $('wb-quote-clear').addEventListener('click',()=>{for(const id of ['wb-quote-business','wb-quote-customer','wb-quote-number','wb-quote-valid','wb-quote-notes','wb-quote-logo'])$(id).value='';if(logoUrl)URL.revokeObjectURL(logoUrl);logoUrl=null;$('wb-print-logo').hidden=true;$('wb-print-logo').removeAttribute('src');prepareBranding();message('Session branding cleared.')});
+
+function batchField(parent,label,type,value){const [wrap,el]=field(label,type,value);parent.append(wrap);return el}
+function batchButton(parent,label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',fn);parent.append(b);return b}
+function addBatchJob(data={}){
+ if(batchRows.length>=20)throw Error('Maximum 20 jobs.');
+ const node=document.createElement('article');node.className='wb-batch-job';
+ const fields=document.createElement('div');fields.className='wb-fields';node.append(fields);
+ const name=batchField(fields,'Job label','text',data.name??'Job '+(batchRows.length+1));name.maxLength=80;
+ const hours=batchField(fields,'Print hours per plate','number',data.hours??8),units=batchField(fields,'Saleable units per plate','number',data.units??1),quantity=batchField(fields,'Required quantity','number',data.quantity??1);
+ const materials=document.createElement('div');node.append(materials);
+ const row={node,name,hours,units,quantity,materials:[]};batchRows.push(row);
+ function addMaterial(d={}){
+  if(row.materials.length>=60){set('wb-batch-status','Maximum 60 material lines per job.');return}
+  const div=document.createElement('div');div.className='wb-fields wb-batch-material';
+  const amount=batchField(div,'Material grams per plate','number',d.amount??100),waste=batchField(div,'Extra waste grams','number',d.waste??0),price=batchField(div,'Price per kg','number',d.price??25);
+  const item={amount,waste,price,node:div};row.materials.push(item);
+  batchButton(div,'Remove material',()=>{if(row.materials.length===1)return;row.materials=row.materials.filter(x=>x!==item);div.remove();refreshBatch()});materials.append(div);
+ }
+ for(const d of data.materials??[{}])addMaterial(d);
+ batchButton(node,'Add material to job',()=>{addMaterial({amount:0});refreshBatch()});
+ batchButton(node,'Remove job',()=>{if(batchRows.length===1){set('wb-batch-status','Keep at least one job.');return}batchRows=batchRows.filter(x=>x!==row);node.remove();refreshBatch()});
+ $('wb-batch-rows').append(node);
+}
+function refreshBatch(){
+ if(!batchRows.length)return;
+ const status=$('wb-batch-status');batchLast=null;
+ try{
+  if($('wb-process').value!=='fdm')throw Error('Mixed-order worksheet currently supports FDM. Switch to FDM to calculate.');
+  const x=inputs(),jobs=batchRows.map(r=>({name:r.name.value.trim().slice(0,80)||'Job',hours:r.hours.valueAsNumber,units:r.units.valueAsNumber,quantity:r.quantity.valueAsNumber,materials:r.materials.map(m=>({amount:m.amount.valueAsNumber,waste:m.waste.valueAsNumber,price:m.price.valueAsNumber}))}));
+  const result=quoteMixedOrder(x,jobs);batchLast={x,jobs,result};
+  const table=$('wb-batch-results');table.replaceChildren();for(const line of result.lines){const tr=document.createElement('tr');for(const value of [jobs[line.index].name,line.runs.toFixed(2),money(line.production),money(line.unit),money(line.subtotal)]){const td=document.createElement('td');td.textContent=value;tr.append(td)}table.append(tr)}
+  dl('wb-batch-summary',[['Total units',String(result.quantity)],['Sequential expected machine hours',result.hours.toFixed(2)],['Production cost',money(result.production)],['Order expenses',money(result.expenses)],['Item subtotal',money(result.itemSubtotal)],['Order gross before tax',money(result.gross)],['Transaction fees',money(result.fee)],['Estimated profit',money(result.profit)],['Estimated margin',result.margin===null?'—':result.margin.toFixed(2)+'%'],['Illustrative tax',money(result.tax)],['Customer total',money(result.total)]]);
+  status.textContent='';
+ }catch(e){$('wb-batch-results').replaceChildren();$('wb-batch-summary').replaceChildren();status.textContent=e.message}
+ for(const id of ['wb-batch-export','wb-batch-print'])$(id).disabled=!batchLast;
+}
+function resetBatch(){batchRows=[];$('wb-batch-rows').replaceChildren();addBatchJob();refreshBatch()}
+$('wb-batch').addEventListener('input',refreshBatch);
+$('wb-batch-add').addEventListener('click',()=>{try{addBatchJob({materials:[{amount:0}]});refreshBatch()}catch(e){set('wb-batch-status',e.message)}});
+$('wb-batch-reset').addEventListener('click',resetBatch);
+$('wb-batch-import').addEventListener('click',()=>{
+ try{
+  if($('wb-process').value!=='fdm'||!imports.length||imports.length>20||imports.some(p=>p.error||p.seconds===null||(!p.grams&&!p.metres)))throw Error('Select 1–20 complete sliced plates first.');
+  const data=imports.map(p=>({name:p.name.slice(0,80),hours:p.seconds/3600,units:1,quantity:1,materials:(p.grams??p.metres.map(m=>gramsFromLength(m,$('wb-diameter').valueAsNumber,$('wb-density').valueAsNumber))).map(amount=>({amount,waste:0,price:25}))}));
+  batchRows=[];$('wb-batch-rows').replaceChildren();for(const j of data)addBatchJob(j);refreshBatch();
+  set('wb-batch-status','Separate plates imported. Review quantities, saleable units and material prices before quoting.');
+ }catch(e){set('wb-batch-status',e.message)}
+});
+function csvCell(value){let s=String(value??'');if(typeof value==='string'&&/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'}
+$('wb-batch-export').addEventListener('click',()=>{if(!batchLast)return;const {jobs,result:r}=batchLast;const lines=[['Currency',$('wb-currency').value],['Job','Quantity','Runs','Production cost','Unit quote','Subtotal'],...r.lines.map(l=>[jobs[l.index].name,l.quantity,l.runs,l.production,l.unit,l.subtotal]),[],['Item subtotal',r.itemSubtotal],['Gross before tax',r.gross],['Customer total',r.total],['Estimated profit',r.profit]];download('printcost-mixed-order.csv',lines.map(row=>row.map(csvCell).join(',')).join('\r\n'),'text/csv;charset=utf-8')});
+$('wb-batch-print').addEventListener('click',()=>{if(!batchLast)return;prepareBranding();set('wb-print-date',new Date().toLocaleDateString());const {jobs,x,result:r}=batchLast;dl('wb-print-values',[...r.lines.map(l=>[jobs[l.index].name,l.quantity+' × '+money(l.unit)+' = '+money(l.subtotal)]),['Item subtotal',money(r.itemSubtotal)],['Shipping',money(x.shippingRevenue)],['Subtotal before tax',money(r.gross)],['Illustrative tax',money(r.tax)],['Total',money(r.total)]]);window.print()});
+resetBatch();

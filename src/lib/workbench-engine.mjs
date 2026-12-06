@@ -183,3 +183,32 @@ export function estimatedMeshGrams(mesh,density,fraction,additional){
  requireNumber(density,'Density',.1,10);requireNumber(fraction,'Effective solid fraction',0,100);requireNumber(additional,'Additional material');
  return mesh.volumeMm3/1000*density*fraction/100+additional;
 }
+
+
+/** Distinct parts / jobs: each job has its own plate yield, quantities and material lines.
+ * Shared machine, labor and failure assumptions. Fees and fulfillment apply once per order.
+ * Allocate item revenue by production cost (quantity share when all production costs are zero).
+ */
+export function quoteMixedOrder(input,jobs){
+ if(!Array.isArray(jobs)||jobs.length<1||jobs.length>20)throw Error('Use 1–20 independent jobs.');
+ const x={...DEFAULT_RUN,...input};
+ // Validate the shared order settings even though individual runs use only their own production inputs.
+ quoteRun({...x,hours:0,units:1,quantity:1},[{amount:0,waste:0,price:0}]);
+ const lines=jobs.map((j,i)=>{
+  const r=quoteRun({...x,hours:j.hours,units:j.units,quantity:j.quantity,overhead:0,shipping:0,shippingRevenue:0,fixed:0,fee:0,margin:0,minOrder:0,actualPrice:null,tax:0},j.materials);
+  return {index:i,quantity:j.quantity,runs:r.runCount,production:r.production,hours:r.expectedHours*r.runCount,material:r.material};
+ });
+ const production=lines.reduce((s,r)=>s+r.production,0),quantity=lines.reduce((s,r)=>s+r.quantity,0);
+ const expenses=production+x.overhead+x.shipping;
+ const requiredItems=Math.max(0,(expenses+x.fixed)/(1-(x.fee+x.margin)/100)-x.shippingRevenue,x.minOrder);
+ const quoted=lines.map(r=>{
+  const share=production>0?r.production/production:r.quantity/quantity;
+  const unit=roundUp(requiredItems*share/r.quantity);
+  return {...r,unit,subtotal:Math.round(unit*100)*r.quantity/100};
+ });
+ const itemSubtotal=quoted.reduce((s,r)=>s+r.subtotal,0),gross=itemSubtotal+x.shippingRevenue;
+ const fee=gross*x.fee/100+x.fixed,profit=gross-expenses-fee,tax=gross*x.tax/100;
+ const result={lines:quoted,quantity,production,expenses,itemSubtotal,gross,fee,profit,margin:gross?profit/gross*100:null,tax,total:gross+tax,hours:quoted.reduce((s,r)=>s+r.hours,0)};
+ if(Object.values(result).some(v=>typeof v==='number'&&!Number.isFinite(v)))throw Error('Batch result too large.');
+ return result;
+}

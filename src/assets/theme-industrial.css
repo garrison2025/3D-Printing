@@ -290,3 +290,6 @@ body{
 
 .wb .wb-field textarea{width:100%;min-width:0;border:1px solid var(--wb-line);border-radius:8px;padding:10px;background:var(--wb-input);color:var(--wb-text);font:inherit;resize:vertical}.wb #wb-print-logo{display:block;max-width:150px;max-height:75px;object-fit:contain}.wb #wb-print-notes{white-space:pre-wrap;overflow-wrap:anywhere}.wb #wb-library-status{overflow-wrap:anywhere}
 @media print{.wb .wb-print-sheet{max-width:740px;margin:auto}.wb #wb-print-title{font-size:24px;border-bottom:2px solid #102d3d;padding-bottom:12px}.wb #wb-print-meta{white-space:pre-wrap}.wb #wb-print-values{border-top:1px solid #aaa;border-bottom:1px solid #aaa;padding:16px 0}.wb #wb-print-values dd{font-size:15px}}
+
+.wb #wb-batch{margin-top:20px}.wb-batch-job{border:1px solid var(--wb-line);border-radius:12px;padding:14px;margin:12px 0;min-width:0}.wb-batch-job .wb-fields{margin:8px 0}.wb-batch-material{padding:8px;border:1px solid var(--wb-line);border-radius:8px}.wb-batch-job>button{margin:4px 5px 4px 0}.wb #wb-batch-results td:first-child{white-space:normal;overflow-wrap:anywhere;max-width:200px}.wb #wb-batch-status{overflow-wrap:anywhere}.wb #wb-batch-summary dd{font-variant-numeric:tabular-nums}
+@media print{body:has(#wb) #wb-batch{display:none!important}}

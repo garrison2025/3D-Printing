@@ -554,6 +554,17 @@ try{
    await noOverflow();
   }
  });
+ await run('Mixed-order calculator keeps separate yields and produces a CSV',async()=>{
+  await visit('/print-workbench/');await page.locator('#wb-files').setInputFiles([{name:'first.gcode',mimeType:'text/plain',buffer:Buffer.from('; filament used [g] = 10\n; estimated printing time (normal mode) = 2h')},{name:'second.gcode',mimeType:'text/plain',buffer:Buffer.from('; filament used [g] = 20\n; estimated printing time (normal mode) = 3h')}]);
+  await page.waitForFunction(()=>!document.querySelector('#wb-batch-import').disabled);
+  await page.locator('#wb-batch-import').click();
+  const jobs=page.locator('.wb-batch-job');assert.equal(await jobs.count(),2);
+  await jobs.nth(0).getByLabel('Saleable units per plate').fill('8');await jobs.nth(0).getByLabel('Required quantity').fill('9');
+  await jobs.nth(1).getByLabel('Saleable units per plate').fill('3');await jobs.nth(1).getByLabel('Required quantity').fill('4');
+  const runs=await page.locator('#wb-batch-results tr td:nth-child(2)').allTextContents();assert.deepEqual(runs,['2.00','2.00']);
+  const pending=page.waitForEvent('download');await page.locator('#wb-batch-export').click();const d=await pending;assert.equal(d.suggestedFilename(),'printcost-mixed-order.csv');
+  await noOverflow();
+ });
  await run('No JavaScript crashes or unrecoverable asset errors',async()=>assert.deepEqual(errors,[]));
 }finally{await context.close();await browser.close()}
 const passed=results.filter(x=>x.ok).length;
