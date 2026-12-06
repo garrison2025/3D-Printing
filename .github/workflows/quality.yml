@@ -20,8 +20,16 @@ jobs:
         run: node scripts/inspect-workbook-formulas.mjs
       - name: Calculation and UI tests
         run: npm test
+      - name: Restore verified upstream fixture cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/printcost-fixture-cache
+          key: printcost-fixtures-v1-${{ hashFiles('scripts/upstream-fixtures.mjs') }}
       - name: Verify pinned public slicer and STL fixtures (test only; no runtime dependency)
         run: node scripts/upstream-fixtures.mjs
+        env:
+          FIXTURE_CACHE_DIR: ${{ runner.temp }}/printcost-fixture-cache
+          GITHUB_TOKEN: ${{ github.token }}
       - name: Production-style static build
         run: npm run build
         env:
