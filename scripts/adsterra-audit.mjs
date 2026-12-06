@@ -7,7 +7,7 @@ const files=fs.readdirSync('dist',{recursive:true}).filter(f=>f.endsWith('.html'
 const expected=manifest.indexable&&process.env.DISABLE_ADSTERRA!=='1';
 for(const file of files){
  const html=fs.readFileSync(path.join('dist',file),'utf8');
- const enabled=expected&&file!=='404.html';
+ const enabled=expected&&file!=='404.html'&&file!==path.join('print-workbench','index.html');
  const tag='<script data-cfasync="false" src="'+SOCIAL_BAR_SRC+'"></script>';
  assert.equal(html.includes(tag),enabled,file);
  if(enabled){assert.ok(html.endsWith(tag+'</template><!-- adsterra-social-bar:end --></body></html>'),file+' placement');assert.equal(html.split(SOCIAL_BAR_SRC).length,2,file+' duplicates');}

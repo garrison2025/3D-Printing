@@ -25,6 +25,12 @@ def approved(item,root):
         return ('<meta name="robots" content="noindex,nofollow">' in html
                 and "<loc>https://3dprintcostcalculator.org/404/" not in sitemap
                 and "<loc>https://3dprintcostcalculator.org/404.html" not in sitemap)
+    if page in {"/print-workbench/", "/print-workbench/index.html"} and code in {"NOINDEX", "SITEMAP_PAGE_NOT_LISTED"}:
+        html=(root/"print-workbench/index.html").read_text(encoding="utf-8")
+        sitemap=(root/"sitemap.xml").read_text(encoding="utf-8")
+        return ('<meta name="robots" content="noindex,nofollow">' in html
+                and "/print-workbench/" not in sitemap
+                and 'id="wb-files"' in html)
     if level=="warning" and code=="BROKEN_INTERNAL_LINK" and detail==EXPECTED_DOWNLOAD:
         return (root/EXPECTED_DOWNLOAD.lstrip("/")).is_file()
     return False

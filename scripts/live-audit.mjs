@@ -75,6 +75,12 @@ try{
  check(fallback.response.ok&&!!encoded&&Buffer.from(encoded[1],'base64').equals(Buffer.from(bytes)),'Workbook backup is byte-identical to public XLSX');
 }catch(err){check(false,'Workbook binary acceptance failed: '+err.message)}
 try{
+ const r=await request('/print-workbench/');
+ check(r.response.status===200&&r.content.includes('id="wb-files"'),'Workbench is available with a real file input');
+ check(r.content.includes('content="noindex,nofollow"')&&/noindex/i.test(r.response.headers.get('x-robots-tag')||''),'Workbench remains excluded pending keyword and release evidence');
+ check(!r.content.includes(SOCIAL_BAR_SRC)&&/connect-src 'none'/.test(r.response.headers.get('content-security-policy')||''),'Workbench has no Adsterra and restrictive CSP');
+}catch(err){check(false,'Workbench live audit failed: '+err.message)}
+try{
  const r=await request('/nonexistent-qa-route-7f60ae72/');
  check(r.response.status===404,'unknown route returns real HTTP 404');
  check(r.content.includes('<meta name="robots" content="noindex,nofollow">'),'404 page is noindex');

@@ -488,6 +488,22 @@ try{
    await page.emulateMedia({media:'screen'});
   }
  });
+ await run('Workbench imports slicer metadata and calculates real batch quotes',async()=>{
+  await visit('/print-workbench/');await page.setViewportSize({width:390,height:844});await noOverflow();
+  assert.equal(await page.locator('#wb-unit').innerText(),'$11.44');
+  await page.locator('#wb-files').setInputFiles({name:'example.gcode',mimeType:'text/plain',buffer:Buffer.from('; filament used [g] = 10, 20\n; estimated printing time (normal mode) = 1h 30m')});
+  await page.waitForFunction(()=>!document.querySelector('#wb-apply-files')?.disabled);
+  await page.locator('#wb-apply-files').click();
+  assert.equal(await page.locator('#wb-hours').inputValue(),'1.5');
+  assert.equal(await page.locator('#wb-materials .wb-material').count(),2);
+  await page.locator('#wb-quantity').fill('9');await page.locator('#wb-units').fill('8');
+  assert.ok((await page.locator('#wb-breakdown').innerText()).includes('2.00'));
+  await page.locator('#wb-theme').click();assert.equal(await page.locator('#wb-theme').getAttribute('aria-pressed'),'true');
+  await noOverflow();await page.locator('#wb-reset').click();
+  assert.equal(await page.locator('#wb-unit').innerText(),'$11.44');
+  assert.equal(await page.locator('meta[name="robots"]').getAttribute('content'),'noindex,nofollow');
+  assert.equal(await page.locator('#adsterra-social-bar-template').count(),0);
+ });
  await run('No JavaScript crashes',async()=>assert.deepEqual(errors,[]));
 }finally{await context.close();await browser.close()}
 const passed=results.filter(x=>x.ok).length;
