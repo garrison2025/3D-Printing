@@ -16,6 +16,10 @@ const canonicalOrigin=mode==='staging'&&new URL(origin).hostname.endsWith('.page
 const robotsValue=mode==='staging'?'noindex,nofollow':'index,follow';
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
 const context=await browser.newContext({acceptDownloads:true,viewport:{width:1280,height:900}});
+// This independent calculator/privacy test explicitly exercises the published opt-out.
+ // Do not synthesize ad impressions or loosen the first-party request allow-list.
+ // The separate production Lighthouse measurement remains on a fresh default ad-enabled visit.
+await context.addInitScript(()=>{try{localStorage.setItem('printcost.studio.ad-consent.v1','deny')}catch{}});
 const page=await context.newPage();page.setDefaultTimeout(12000);
 const passed=[],failed=[],crashes=[],network=[];
 page.on('pageerror',e=>crashes.push(e.message));
@@ -205,21 +209,24 @@ await check('Spanish P2 pricing and two-scenario FDM cost comparison really calc
  await page.locator('#compare-B-Hours').fill('4');
  await page.waitForFunction(()=>document.getElementById('comparison-delta')?.textContent?.includes('0.00'));
 });
-await check('Published routes, download link, disclosed Cloudflare analytics and no unknown external requests',async()=>{
+await check('Published routes and direct XLSX with ads explicitly opted out, no undisclosed requests',async()=>{
  await page.setViewportSize({width:1280,height:900});
- const routes=['/','/filament-cost-calculator/','/3d-printing-cost-per-hour/','/how-much-does-3d-printing-cost/','/how-to-price-3d-prints/','/calculation-methodology/','/3d-print-cost-calculator-excel/','/es/calculadora-precios-impresion-3d/','/about/','/privacy/','/terms/','/contact/'];
+ const routes=['/','/filament-cost-calculator/','/3d-printing-cost-per-hour/','/how-much-does-3d-printing-cost/','/how-to-price-3d-prints/','/calculation-methodology/','/3d-print-cost-calculator-excel/','/es/calculadora-precios-impresion-3d/','/about/','/privacy/','/terms/','/contact/','/resin-print-cost-calculator/','/filament-length-calculator/','/3d-printing-electricity-cost-calculator/'];
  for(const p of routes){
   await visit(p);
   assert.ok(await page.locator('h1').count()===1,p+' heading');
   assert.equal(await page.locator('meta[name="robots"]').getAttribute('content'),robotsValue,p+' index safety');
  }
+ await visit('/print-workbench/');
+ assert.equal(await page.locator('#adsterra-social-bar-template').count(),0,'file and quote workbench is ad-free');
  await visit('/3d-print-cost-calculator-excel/');
  assert.match(await page.locator('body').innerText(),/22 editable inputs/);
  const a=page.locator('a[href="/assets/3d-print-cost-calculator-template.xlsx"]');assert.equal(await a.count(),1);
  const template=await page.request.get(origin+'/assets/3d-print-cost-calculator-template.xlsx');
  assert.equal(template.status(),200);assert.equal((await template.body()).subarray(0,2).toString(),'PK');
  const unexpected=[...new Set(network.filter(url=>classifyNetworkRequest(url,origin)==='unknown-external'))];
- assert.deepEqual(unexpected,[],'Unexpected undisclosed remote requests');
+ if(unexpected.length)console.error('Unexpected requests with ad opt-out: '+JSON.stringify(unexpected.map(u=>{const v=new URL(u);return v.origin+v.pathname}))); 
+ assert.deepEqual(unexpected,[],'Unexpected undisclosed remote requests with ads opted out');
  const known=network.filter(url=>classifyNetworkRequest(url,origin)==='cloudflare-web-analytics');
  if(known.length)console.log('NOTE — Cloudflare official Web Analytics beacon observed and disclosed in the privacy policy');
  assert.deepEqual(crashes,[],'Uncaught browser exception');

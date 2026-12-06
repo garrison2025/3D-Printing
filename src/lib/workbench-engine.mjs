@@ -62,6 +62,7 @@ export function gramsFromLength(metres,diameter,density){
 }
 export function parseGcode(text){
  if(typeof text!=='string'||text.length>MAX_FILE)throw Error('Unsupported G-code size.');
+ if(text.startsWith('GCDE')||text.includes('\0'))throw Error('Binary G-code is not supported; export plain ASCII G-code from the slicer.');
  let grams=null,total=null,length=null,seconds=null,normal=null;
  for(const line of text.split(/\r?\n/)){
   if(!/^\s*;/.test(line))continue;

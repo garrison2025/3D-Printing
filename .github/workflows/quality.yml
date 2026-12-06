@@ -20,6 +20,8 @@ jobs:
         run: node scripts/inspect-workbook-formulas.mjs
       - name: Calculation and UI tests
         run: npm test
+      - name: Verify pinned public slicer and STL fixtures (test only; no runtime dependency)
+        run: node scripts/upstream-fixtures.mjs
       - name: Production-style static build
         run: npm run build
         env:
@@ -112,6 +114,6 @@ jobs:
       - name: Independently diagnose owned-domain HTTPS and indexing readiness (read-only)
         if: always()
         run: node scripts/domain-readiness.mjs
-      - name: Inspect all 13 owned-domain SEO pages (read-only; report blockers)
+      - name: Inspect all 16 owned-domain SEO pages (read-only; report blockers)
         if: always()
         run: node scripts/seo-live-audit.mjs
