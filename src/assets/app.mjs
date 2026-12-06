@@ -226,11 +226,8 @@ if(form){
   const button=$('download-current-xlsx');button.disabled=true;
   try{
    const inputs={...lastValid.inputs};
-   const {loadWorkbook}=await import('./workbook-loader.mjs');
-   const template=await loadWorkbook({backup:async()=>{
-    const {default:encoded}=await import('./workbook-fallback.mjs');
-    return Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer;
-   }});
+   const {getTemplate}=await import('./workbook-loader.mjs');
+   const template=await getTemplate();
    const {personalizeWorkbook,workbookMime}=await import('./xlsx-personalize.mjs');
    const result=await personalizeWorkbook(template,inputs,calculate);
    const blob=new Blob([result],{type:workbookMime});
