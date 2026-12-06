@@ -67,6 +67,14 @@ for(const file of ['/assets/app.mjs','/assets/pricing-quote.mjs','/assets/mixed-
  catch(err){check(false,file+' fetch failed: '+err.message)}
 }
 try{
+ const r=await fetch(origin+'/assets/3d-print-cost-calculator-template.xlsx',{signal:AbortSignal.timeout(18000),cache:'no-store'});
+ const bytes=new Uint8Array(await r.arrayBuffer());
+ check(r.status===200&&bytes.length>5000&&bytes[0]===80&&bytes[1]===75&&bytes[2]===3&&bytes[3]===4,'Workbook fresh GET returns genuine XLSX ZIP bytes');
+ const fallback=await request('/assets/workbook-fallback.mjs');
+ const encoded=fallback.content.match(/^export default "([A-Za-z0-9+/=]+)";/);
+ check(fallback.response.ok&&!!encoded&&Buffer.from(encoded[1],'base64').equals(Buffer.from(bytes)),'Workbook backup is byte-identical to public XLSX');
+}catch(err){check(false,'Workbook binary acceptance failed: '+err.message)}
+try{
  const r=await request('/nonexistent-qa-route-7f60ae72/');
  check(r.response.status===404,'unknown route returns real HTTP 404');
  check(r.content.includes('<meta name="robots" content="noindex,nofollow">'),'404 page is noindex');

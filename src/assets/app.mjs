@@ -225,10 +225,14 @@ if(form){
   if(!lastValid)return;
   const button=$('download-current-xlsx');button.disabled=true;
   try{
-   const response=await fetch('/assets/3d-print-cost-calculator-template.xlsx');
-   if(!response.ok)throw Error('Example workbook unavailable');
+   const inputs={...lastValid.inputs};
+   const {loadWorkbook}=await import('./workbook-loader.mjs');
+   const template=await loadWorkbook({backup:async()=>{
+    const {default:encoded}=await import('./workbook-fallback.mjs');
+    return Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer;
+   }});
    const {personalizeWorkbook,workbookMime}=await import('./xlsx-personalize.mjs');
-   const result=await personalizeWorkbook(await response.arrayBuffer(),lastValid.inputs,calculate);
+   const result=await personalizeWorkbook(template,inputs,calculate);
    const blob=new Blob([result],{type:workbookMime});
    const url=URL.createObjectURL(blob),link=document.createElement('a');
    link.href=url;link.download='printcost-studio-current-estimate.xlsx';

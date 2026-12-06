@@ -31,6 +31,15 @@ for(const [file,label] of checks){
  const issues=Object.entries(lhr.audits).filter(([,v])=>v?.score!=null&&v.score<.9&&v.details?.type==='opportunity')
   .sort((a,b)=>(b[1].details.overallSavingsMs||0)-(a[1].details.overallSavingsMs||0)).slice(0,5);
  for(const [key,v] of issues)report.push('- Improvement: '+(v.title||key)+' '+(v.displayValue||'see JSON'));
+ for(const ref of cats['best-practices']?.auditRefs||[]){
+  const v=lhr.audits?.[ref.id];
+  if(!v||!ref.weight||v.score==null||v.score>=1)continue;
+  report.push('- Best practices failure: '+ref.id+' — '+(v.title||'')+' (score '+v.score+') '+(v.displayValue||''));
+  for(const item of (v.details?.items||[]).slice(0,4)){
+   const safe={};for(const k of ['url','source','description','error','group','name','cookieName'])if(item[k]!=null)safe[k]=item[k];
+   if(Object.keys(safe).length)report.push('  '+JSON.stringify(safe).slice(0,1000));
+  }
+ }
  if(label.startsWith('Mobile')&&(lhr.audits?.['total-blocking-time']?.numericValue||0)>250){
   const tasks=lhr.audits?.['long-tasks']?.details?.items||[];
   report.push('- Long tasks: '+tasks.slice(0,4).map(x=>String(Math.round(x.duration||0))+'ms '+String(x.url||'inline')).join('; '));
