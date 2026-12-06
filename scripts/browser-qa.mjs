@@ -539,6 +539,21 @@ try{
   assert.match(await page.locator('#wb-print-meta').textContent(),/Order example/);
   await page.locator('#wb-quote-clear').click();
  });
+ await run('Specialized tools calculate and reset with independent search intent',async()=>{
+  for(const [route,input,value,key,expected] of [
+   ['/resin-print-cost-calculator/','model','100','material','$3.85'],
+   ['/filament-length-calculator/','grams','500','length','167.64 m'],
+   ['/3d-printing-electricity-cost-calculator/','jobs','10','monthlyKwh','10.00 kWh']
+  ]){
+   await visit(route);await page.locator('#fc-'+input).fill(value);
+   const actual=await page.locator('[data-result="'+key+'"]').textContent();
+   if(key==='length')assert.ok(Math.abs(parseFloat(actual)-167.64)<.1,actual);else assert.equal(actual,expected);
+   await page.locator('#fc-'+input).fill('-1');assert.equal(await page.locator('[data-result="'+key+'"]').textContent(),'—');
+   await page.locator('[data-reset]').click();assert.notEqual(await page.locator('[data-result="'+key+'"]').textContent(),'—');
+   assert.equal(await page.locator('meta[name="robots"]').getAttribute('content'),await expectedRobots());
+   await noOverflow();
+  }
+ });
  await run('No JavaScript crashes or unrecoverable asset errors',async()=>assert.deepEqual(errors,[]));
 }finally{await context.close();await browser.close()}
 const passed=results.filter(x=>x.ok).length;
