@@ -53,6 +53,9 @@ jobs:
       - name: Validate production SEO and named crawler rules after deployment
         if: ${{ (inputs.mode || 'production') == 'production' && (inputs.site_url || 'https://3dprintcostcalculator.org') == 'https://3dprintcostcalculator.org' }}
         run: node scripts/seo-live-audit.mjs --strict
+      - name: Public domain redirects, mail routing and named user-agent access diagnostics
+        if: ${{ (inputs.mode || 'production') == 'production' && (inputs.site_url || 'https://3dprintcostcalculator.org') == 'https://3dprintcostcalculator.org' }}
+        run: node scripts/external-readiness.mjs
       - name: Install CI-only Chrome controller
         run: npm install --no-save --no-package-lock --ignore-scripts playwright-core@1.56.1 axe-core@4.14.0 lighthouse@13.6.0
       - name: Browser QA on live Cloudflare target

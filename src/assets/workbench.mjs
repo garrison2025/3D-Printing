@@ -1,4 +1,6 @@
 import {DEFAULT_RUN,quoteRun,parseGcode,parse3mf,parseSTL,estimatedMeshGrams,gramsFromLength,MAX_FILE} from './workbench-engine.mjs';
+import {emptyLibrary,sealLibrary,openLibrary,putRecord} from './workbench-vault.mjs';
+import {MATERIAL_EXAMPLES,PRINTER_EXAMPLES} from './workbench-catalog.mjs';
 const $=id=>document.getElementById(id),root=$('wb');
 const keys=Object.keys(DEFAULT_RUN).filter(k=>k!=='allocation');
 const settingsKey='printcost.workbench.numeric.v1';
@@ -82,10 +84,88 @@ $('wb-restore').addEventListener('click',()=>{try{const raw=localStorage.getItem
 $('wb-clear').addEventListener('click',()=>{try{localStorage.removeItem(settingsKey);message('Saved numeric printer settings removed.')}catch(e){message('Could not clear settings.')}});
 function download(name,text,type){const url=URL.createObjectURL(new Blob([text],{type})),link=document.createElement('a');link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 $('wb-export').addEventListener('click',()=>{if(!last)return;const {x,result}=last;const lines=[['Currency',$('wb-currency').value],['Quantity',x.quantity],...Object.entries(result)];download('printcost-workbench-quote.csv',lines.map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n'),'text/csv;charset=utf-8')});
-$('wb-print').addEventListener('click',()=>{if(!last)return;set('wb-print-date',new Date().toLocaleDateString());const {x,result:r}=last;dl('wb-print-values',[['Quantity',String(x.quantity)],['Unit price',money(r.unit)],['Shipping',money(x.shippingRevenue)],['Subtotal before tax',money(r.gross)],['Illustrative tax',money(r.tax)],['Total',money(r.total)]]);window.print()});
+$('wb-print').addEventListener('click',()=>{if(!last)return;prepareBranding();set('wb-print-date',new Date().toLocaleDateString());const {x,result:r}=last;dl('wb-print-values',[['Quantity',String(x.quantity)],['Unit price',money(r.unit)],['Shipping',money(x.shippingRevenue)],['Subtotal before tax',money(r.gross)],['Illustrative tax',money(r.tax)],['Total',money(r.total)]]);window.print()});
 $('wb-backup').addEventListener('click',()=>{if(!last)return;download('printcost-workbench-settings.json',JSON.stringify({version:1,process:$('wb-process').value,currency:$('wb-currency').value,inputs:last.x,materials:last.r},null,2),'application/json')});
 $('wb-restore-file').addEventListener('change',async()=>{try{const f=$('wb-restore-file').files[0];if(!f||f.size>256000)throw Error('Invalid settings file size.');const p=JSON.parse(await f.text());if(p.version!==1||!['fdm','resin'].includes(p.process)||!['USD','EUR','GBP','CAD','AUD','JPY'].includes(p.currency)||!Array.isArray(p.materials))throw Error('Unsupported settings format.');quoteRun(p.inputs,p.materials);for(const k of keys)if(k!=='actualPrice'&&typeof p.inputs[k]!=='number')throw Error('Incomplete settings.');for(const k of keys)$('wb-'+k).value=p.inputs[k]??'';$('wb-allocation').value=p.inputs.allocation;$('wb-process').value=p.process;$('wb-currency').value=p.currency;replaceRows(p.materials.map(r=>({...r,name:String(r.name??'').slice(0,80)})));changeProcess();update();message('Settings restored from local file.')}catch(e){message(e.message)}finally{$('wb-restore-file').value=''}});
 function reset(){importGeneration++;imports=[];mesh=null;$('wb-files').value='';$('wb-mesh').hidden=true;$('wb-file-results').replaceChildren();set('wb-file-status','No files selected.');for(const k of keys)$('wb-'+k).value=DEFAULT_RUN[k]??'';$('wb-process').value='fdm';$('wb-allocation').value='full';$('wb-currency').value='USD';$('wb-profile').value='custom';replaceRows([{name:'PLA',amount:100,waste:0,price:25}]);changeProcess();update()}
 $('wb-reset').addEventListener('click',()=>{reset();message('Example restored; saved printer settings are unchanged.')});
 $('wb-theme').addEventListener('click',()=>{const dark=root.classList.toggle('wb-dark');$('wb-theme').setAttribute('aria-pressed',String(dark));set('wb-theme',dark?'Light workspace':'Dark workspace')});
 reset();
+
+const vaultKey='printcost.workbench.encrypted.v1';
+let library=null,passphrase=null,vaultBusy=false,logoUrl=null;
+const libStatus=s=>set('wb-library-status',s);
+const category=()=>$('wb-record-kind').value;
+function populate(id,list){const el=$(id);el.replaceChildren();for(const [i,r] of list.entries()){const op=document.createElement('option');op.value=String(i);op.textContent=r.name;el.append(op)}}
+populate('wb-material-example',MATERIAL_EXAMPLES);populate('wb-printer-example',PRINTER_EXAMPLES);
+$('wb-apply-material').addEventListener('click',()=>{try{
+ const r=MATERIAL_EXAMPLES[Number($('wb-material-example').value)];
+ if(r.process!==$('wb-process').value)throw Error('Select the corresponding printing process first.');
+ materialLine(r.name,0,0,r.price);$('wb-density').value=r.density;update();message('Editable material example applied. Price and density are assumptions; check your material data sheet.');
+}catch(e){message(e.message)}});
+$('wb-apply-printer').addEventListener('click',()=>{const r=PRINTER_EXAMPLES[Number($('wb-printer-example').value)];if(r.process!==$('wb-process').value){message('Select the corresponding printing process first.');return}for(const k of ['watts','machine','life'])$('wb-'+k).value=r[k];update();message('Example machine settings applied; verify your measured power and costs.')});
+function refreshLibrary(){const list=library?.[category()]||[];populate('wb-record-list',list);$('wb-library').hidden=!library}
+function lock(){library=null;passphrase=null;$('wb-vault-password').value='';refreshLibrary();libStatus('Library locked.');}
+async function operation(fn){if(vaultBusy)return;vaultBusy=true;try{await fn()}catch(e){libStatus(e.message)}finally{vaultBusy=false}}
+function snapshot(){if(!last)throw Error('Fix calculation inputs before saving.');return {process:$('wb-process').value,currency:$('wb-currency').value,inputs:{...last.x},materials:last.r.map((r,i)=>({...r,name:'Material '+(i+1)}))}}
+function restoreSnapshot(p){
+ if(!p||!['fdm','resin'].includes(p.process)||!['USD','EUR','GBP','CAD','AUD','JPY'].includes(p.currency)||!p.inputs||!Array.isArray(p.materials))throw Error('Invalid project record.');
+ for(const k of keys)if(k!=='actualPrice'&&typeof p.inputs[k]!=='number')throw Error('Incomplete project input.');
+ quoteRun(p.inputs,p.materials);
+ for(const k of keys)$('wb-'+k).value=p.inputs[k]??'';
+ $('wb-process').value=p.process;$('wb-currency').value=p.currency;$('wb-allocation').value=p.inputs.allocation;
+ replaceRows(p.materials.map((r,i)=>({...r,name:String(r.name??'Material '+(i+1)).slice(0,80)})));changeProcess();update();
+}
+async function persist(next){const encrypted=await sealLibrary(next,passphrase);localStorage.setItem(vaultKey,encrypted);library=next;refreshLibrary()}
+$('wb-vault-unlock').addEventListener('click',()=>operation(async()=>{
+ const pw=$('wb-vault-password').value;if(pw.length<12)throw Error('Enter at least 12 characters.');
+ const saved=localStorage.getItem(vaultKey);const next=saved?await openLibrary(saved,pw):emptyLibrary();
+ if(!saved)localStorage.setItem(vaultKey,await sealLibrary(next,pw));
+ passphrase=pw;library=next;$('wb-vault-password').value='';refreshLibrary();libStatus('Encrypted library opened.');
+}));
+$('wb-vault-lock').addEventListener('click',()=>{if(!vaultBusy)lock()});
+$('wb-record-kind').addEventListener('change',refreshLibrary);
+$('wb-record-save').addEventListener('click',()=>operation(async()=>{
+ if(!library)throw Error('Open the library first.');
+ const p=snapshot(),kind=category(),name=$('wb-record-name').value.trim();
+ const value=kind==='printers'?{process:p.process,settings:Object.fromEntries(printerKeys.map(k=>[k,p.inputs[k]]))}:kind==='materials'?{process:p.process,materials:p.materials}:p;
+ if(library[kind].some(r=>r.name===name)&&!window.confirm('Replace the saved record with this name?'))return;
+ await persist(putRecord(library,kind,name,value));libStatus('Encrypted record saved.');
+}));
+$('wb-record-open').addEventListener('click',()=>operation(async()=>{
+ const kind=category(),r=library?.[kind]?.[Number($('wb-record-list').value)];if(!r)throw Error('Select a saved record.');
+ const p=snapshot();if(kind==='projects')restoreSnapshot(r.value);
+ else if(kind==='materials'){if(r.value.process!==p.process)throw Error('Select the saved material process first.');restoreSnapshot({...p,materials:r.value.materials})}
+ else {if(r.value.process!==p.process)throw Error('Select the saved printer process first.');restoreSnapshot({...p,inputs:{...p.inputs,...r.value.settings}})}
+ $('wb-record-name').value=r.name;libStatus('Saved record applied.');
+}));
+$('wb-record-remove').addEventListener('click',()=>operation(async()=>{
+ const kind=category(),r=library?.[kind]?.[Number($('wb-record-list').value)];if(!r)throw Error('Select a saved record.');
+ if(!window.confirm('Delete this saved record?'))return;
+ const next=structuredClone(library);next[kind]=next[kind].filter(x=>x.name!==r.name);await persist(next);libStatus('Record deleted.');
+}));
+$('wb-vault-export').addEventListener('click',()=>operation(async()=>{if(!library)throw Error('Open the library first.');download('printcost-encrypted-library.json',await sealLibrary(library,passphrase),'application/json');libStatus('Encrypted backup exported.')}));
+$('wb-vault-import').addEventListener('change',()=>operation(async()=>{
+ const file=$('wb-vault-import').files[0],pw=$('wb-vault-password').value||passphrase;
+ try{
+ if(!file||file.size>1100000||!pw)throw Error('Enter the backup passphrase and select an encrypted JSON file.');
+ const raw=await file.text(),next=await openLibrary(raw,pw);
+ if(localStorage.getItem(vaultKey)&&!window.confirm('Replace your current encrypted library with this backup?'))return;
+ localStorage.setItem(vaultKey,raw);library=next;passphrase=pw;$('wb-vault-password').value='';refreshLibrary();libStatus('Encrypted library restored.');
+ }finally{$('wb-vault-import').value=''}
+}));
+window.addEventListener('pagehide',()=>{library=null;passphrase=null;$('wb-vault-password').value='';$('wb-library').hidden=true;$('wb-record-list').replaceChildren();$('wb-record-name').value=''});
+function prepareBranding(){
+ const business=$('wb-quote-business').value.trim(),customer=$('wb-quote-customer').value.trim(),number=$('wb-quote-number').value.trim(),valid=$('wb-quote-valid').value;
+ set('wb-print-title',(business||'PrintCost Studio')+' · Customer estimate');
+ set('wb-print-meta',[customer?'Customer reference: '+customer:'',number?'Quote: '+number:'',valid?'Valid until: '+valid:''].filter(Boolean).join(' | '));
+ set('wb-print-notes',$('wb-quote-notes').value.trim());
+}
+$('wb-quote-logo').addEventListener('change',async()=>{
+ const file=$('wb-quote-logo').files[0],img=$('wb-print-logo');
+ if(logoUrl)URL.revokeObjectURL(logoUrl);logoUrl=null;img.hidden=true;img.removeAttribute('src');
+ if(!file)return;
+ if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>1000000){message('Choose PNG, JPEG or WebP below 1 MB.');return}
+ try{const bitmap=await createImageBitmap(file);if(bitmap.width>4096||bitmap.height>4096){bitmap.close();throw Error('Logo dimensions exceed 4096 px.')}bitmap.close();logoUrl=URL.createObjectURL(file);img.src=logoUrl;img.hidden=false;message('Logo ready for print.')}catch(e){message('Could not read logo: '+e.message)}
+});
+$('wb-quote-clear').addEventListener('click',()=>{for(const id of ['wb-quote-business','wb-quote-customer','wb-quote-number','wb-quote-valid','wb-quote-notes','wb-quote-logo'])$(id).value='';if(logoUrl)URL.revokeObjectURL(logoUrl);logoUrl=null;$('wb-print-logo').hidden=true;$('wb-print-logo').removeAttribute('src');prepareBranding();message('Session branding cleared.')});

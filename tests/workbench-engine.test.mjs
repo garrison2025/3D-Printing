@@ -33,3 +33,13 @@ test('actual binary and ASCII STL fixture geometry agree',()=>{
  const a=parseSTL(buf),b=parseSTL(new TextEncoder().encode(ascii).buffer);
  assert.equal(a.closed,true);assert.equal(b.closed,true);assert.equal(a.volumeMm3,b.volumeMm3);assert.deepEqual(a.dimensions,[10,10,10]);
 });
+
+
+test('real-world published metadata excerpts: Prusa and Cura including multiple tools',()=>{
+ const prusa=parseGcode('; filament used [g] = 1.76, 0.00, 0.00, 0.00, 0.00\n; total filament used [g] = 1.76\n; estimated printing time (normal mode) = 17m 27s\n; estimated printing time (silent mode) = 17m 28s');
+ assert.equal(prusa.seconds,1047);assert.equal(prusa.grams.reduce((a,b)=>a+b,0),1.76);
+ // Published Cura issue #21370, header values only.
+ const cura=parseGcode(';TIME:546\n;Filament used: 2.45993m');assert.equal(cura.seconds,546);assert.deepEqual(cura.metres,[2.45993]);
+ const dual=parseGcode(';TIME:2486\n;Filament used: 2.17575m, 0m');assert.deepEqual(dual.metres,[2.17575,0]);
+ assert.throws(()=>parseGcode('GCDE\0binary'),/Binary G-code/);
+});
