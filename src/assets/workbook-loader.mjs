@@ -16,3 +16,14 @@ export async function loadWorkbook({fetcher=fetch,delay=ms=>new Promise(resolve=
  if(typeof backup==='function')return backup();
  throw failure||Error('Workbook unavailable');
 }
+
+/** Generated fallback and direct download always use the same hardened build bytes. */
+export async function getTemplate(){
+ const buffer=await loadWorkbook({backup:async()=>{
+  const {default:encoded}=await import('./workbook-fallback.mjs');
+  return Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer;
+ }});
+ const b=new Uint8Array(buffer);
+ if(b.length<5000||b[0]!==80||b[1]!==75||b[2]!==3||b[3]!==4)throw Error('Invalid Excel workbook.');
+ return buffer;
+}

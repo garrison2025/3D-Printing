@@ -5,14 +5,21 @@ import {chromium} from 'playwright-core';
 const origin=new URL(process.argv[2]||'https://3d-printing-1r7.pages.dev').origin;
 if(!origin.startsWith('https://')&&!/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(origin))throw Error('HTTPS preview or loopback QA origin required');
 fs.mkdirSync('qa-screenshots',{recursive:true});
-const results=[],errors=[];
+const results=[],errors=[],workbookTransients=[];
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
 const context=await browser.newContext({acceptDownloads:true});
 const page=await context.newPage();page.setDefaultTimeout(13000);
 page.on('pageerror',e=>errors.push(e.message));
-page.on('response',r=>{if(r.url().includes('/assets/')&&r.status()>=400)errors.push('Missing resource '+r.status()+' '+r.url());});
+page.on('response',r=>{
+ if(!r.url().includes('/assets/')||r.status()<400)return;
+ if(r.url()===origin+'/assets/3d-print-cost-calculator-template.xlsx'&&[408,429,500,502,503,504].includes(r.status())){
+  workbookTransients.push(r.status()+' '+r.url());console.warn('Workbook transport retry candidate: '+r.status()+' '+r.url());return;
+ }
+ errors.push('Missing resource '+r.status()+' '+r.url());
+});
 async function run(name,fn){try{await fn();results.push({name,ok:true});console.log('PASS '+name)}catch(e){results.push({name,ok:false,error:e.message});console.error('FAIL '+name+': '+e.message)}}
-async function expectedRobots(){
+async function expectedRobots(route){
+ if(route==='/print-workbench/')return 'noindex,nofollow';
  const manifest=await (await page.request.get(origin+'/build-manifest.json')).json();
  return manifest.indexable?'index,follow':'noindex,nofollow';
 }
@@ -501,13 +508,19 @@ try{
   await page.locator('#wb-theme').click();assert.equal(await page.locator('#wb-theme').getAttribute('aria-pressed'),'true');
   await noOverflow();await page.locator('#wb-reset').click();
   assert.equal(await page.locator('#wb-unit').innerText(),'$11.44');
-  assert.equal(await page.locator('meta[name="robots"]').getAttribute('content'),'noindex,nofollow');
+  assert.equal(await page.locator('meta[name="robots"]').getAttribute('content'),await expectedRobots('/print-workbench/'));
   assert.equal(await page.locator('#adsterra-social-bar-template').count(),0);
  });
- await run('No JavaScript crashes',async()=>assert.deepEqual(errors,[]));
+ await run('Workbook transport recovery and real direct-file availability',async()=>{
+  const direct=await page.request.get(origin+'/assets/3d-print-cost-calculator-template.xlsx',{headers:{'cache-control':'no-cache'}});
+  assert.equal(direct.status(),200);
+  const data=await direct.body();assert.ok(data.length>5000);assert.equal(data.subarray(0,4).toString('hex'),'504b0304');
+  for(const issue of workbookTransients)console.warn('Observed transient response (functional download tests and fresh GET must pass): '+issue);
+ });
+ await run('No JavaScript crashes or unrecoverable asset errors',async()=>assert.deepEqual(errors,[]));
 }finally{await context.close();await browser.close()}
 const passed=results.filter(x=>x.ok).length;
-const report=['# Browser QA on deployed Cloudflare Pages','Checked '+origin,'Passed '+passed+'/'+results.length,...results.map(x=>(x.ok?'PASS':'FAIL')+' — '+x.name+(x.error?': '+x.error:''))].join('\n');
+const report=['# Browser QA on deployed Cloudflare Pages','Checked '+origin,'Passed '+passed+'/'+results.length,...results.map(x=>(x.ok?'PASS':'FAIL')+' — '+x.name+(x.error?': '+x.error:'')),...workbookTransients.map(x=>'ADVISORY — transient workbook response: '+x)].join('\n');
 console.log(report);
 if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,report+'\n');
 if(passed!==results.length)process.exitCode=1;

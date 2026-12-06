@@ -95,7 +95,94 @@ export function parseSliceInfo(xml){
   for(const tag of match[1].matchAll(/<metadata\b[^>]*>/gi)){const a=attrs(tag[0]);if(a.key)fields[a.key]=a.value}
   const filaments=[];
   for(const tag of match[1].matchAll(/<filament\b[^>]*>/gi)){
-   const a=attrs(tag[0]);if(a.used_g===undefined||!finite(Number(a.used_g)))throw Error('Sliced plate lacks valid per-filament grams.');
+   const a=attrs(tag[0]);if(typeof a.used_g!=='string'||!new RegExp('^'+num+'throw Error('Sliced plate lacks valid per-filament grams.');
+   filaments.push(Number(a.used_g));if(filaments.length>60)throw Error('Too many filament entries.');
+  }
+  const seconds=fields.prediction===undefined?null:durationSeconds(fields.prediction);
+  const grams=filaments.length?filaments:null;
+  out.push({seconds,grams,metres:null,source:'3MF slice_info.config',plate:fields.index??String(out.length+1)});
+ }
+ return out;
+}
+/** Bounded ZIP reader: non-ZIP64, non-encrypted, stored or deflate only. Never writes files. */
+export async function readZipEntry(buffer,target){
+ const u=new Uint8Array(buffer),v=new DataView(buffer);
+ if(u.length>MAX_FILE||u.length<22)throw Error('Unsupported 3MF archive size.');
+ let end=-1;
+ for(let p=u.length-22;p>=Math.max(0,u.length-65557);p--)if(v.getUint32(p,true)===0x06054b50&&p+22+v.getUint16(p+20,true)===u.length){end=p;break}
+ if(end<0||v.getUint16(end+4,true)||v.getUint16(end+6,true))throw Error('Unsupported or corrupt ZIP archive.');
+ const count=v.getUint16(end+10,true),size=v.getUint32(end+12,true),start=v.getUint32(end+16,true);
+ if(count>10000||start+size>end)throw Error('Invalid ZIP directory.');
+ let pos=start;
+ for(let i=0;i<count;i++){
+  if(pos+46>start+size||v.getUint32(pos,true)!==0x02014b50)throw Error('Invalid ZIP directory entry.');
+  const flags=v.getUint16(pos+8,true),method=v.getUint16(pos+10,true),compressed=v.getUint32(pos+20,true),plain=v.getUint32(pos+24,true),nl=v.getUint16(pos+28,true),el=v.getUint16(pos+30,true),cl=v.getUint16(pos+32,true),local=v.getUint32(pos+42,true);
+  if(pos+46+nl+el+cl>start+size)throw Error('Invalid ZIP entry length.');
+  const name=new TextDecoder().decode(u.subarray(pos+46,pos+46+nl));pos+=46+nl+el+cl;
+  if(name!==target)continue;
+  if(flags&1||plain>4*1024*1024||compressed>MAX_FILE||local+30>start||v.getUint32(local,true)!==0x04034b50)throw Error('Unsupported ZIP member.');
+  const off=local+30+v.getUint16(local+26,true)+v.getUint16(local+28,true);
+  if(off+compressed>start)throw Error('Invalid ZIP data range.');
+  const bytes=u.slice(off,off+compressed);
+  if(method===0){if(bytes.length!==plain)throw Error('ZIP size mismatch.');return new TextDecoder().decode(bytes)}
+  if(method!==8||typeof DecompressionStream==='undefined')throw Error('This browser cannot read compressed 3MF metadata.');
+  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')),reader=stream.getReader();
+  const chunks=[];let total=0;
+  try{for(;;){const {value,done}=await reader.read();if(done)break;total+=value.length;if(total>plain||total>4*1024*1024){await reader.cancel();throw Error('ZIP expansion limit exceeded.')}chunks.push(value)}}finally{reader.releaseLock()}
+  if(total!==plain)throw Error('ZIP size mismatch.');
+  return await new Blob(chunks).text();
+ }
+ return null;
+}
+export async function parse3mf(buffer){
+ const xml=await readZipEntry(buffer,'Metadata/slice_info.config');
+ if(!xml)throw Error('No supported sliced metadata. Export a sliced 3MF or G-code from your slicer.');
+ const plates=parseSliceInfo(xml);
+ if(!plates.length||plates.some(p=>p.seconds===null||!p.grams))throw Error('Incomplete sliced plate metadata; use actual slicer values manually.');
+ return plates;
+}
+export function parseSTL(buffer){
+ if(buffer.byteLength>MAX_FILE||buffer.byteLength<15)throw Error('Unsupported STL size.');
+ const v=new DataView(buffer),triangles=[];
+ const n=buffer.byteLength>=84?v.getUint32(80,true):0;
+ if(n>0&&84+n*50===buffer.byteLength){
+  if(n>MAX_MESH)throw Error('Mesh exceeds 60,000-triangle preview limit.');
+  for(let i=0;i<n;i++){const p=84+i*50+12,t=[];for(let j=0;j<9;j++)t.push(v.getFloat32(p+j*4,true));triangles.push(t)}
+ }else{
+  const s=new TextDecoder().decode(buffer);
+  if(!/^\s*solid\b/i.test(s))throw Error('Unsupported or corrupt STL.');
+  let t=[];
+  for(const m of s.matchAll(/vertex\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+([-+\d.eE]+)/gi)){
+   t.push(...m.slice(1).map(Number));
+   if(t.length===9){triangles.push(t);t=[];if(triangles.length>MAX_MESH)throw Error('Mesh exceeds 60,000-triangle preview limit.')}
+  }
+  if(!triangles.length||t.length)throw Error('Invalid STL mesh.');
+ }
+ return meshStats(triangles);
+}
+export function meshStats(triangles){
+ if(!triangles.length||triangles.length>MAX_MESH)throw Error('Invalid mesh size.');
+ const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity],edges=new Map();
+ let volume=0;
+ const p0=triangles[0].slice(0,3);
+ for(const t of triangles){
+  if(t.length!==9||t.some(x=>!Number.isFinite(x)||Math.abs(x)>1e7))throw Error('Invalid mesh coordinate.');
+  const pts=[t.slice(0,3),t.slice(3,6),t.slice(6,9)];
+  for(const p of pts)for(let k=0;k<3;k++){min[k]=Math.min(min[k],p[k]);max[k]=Math.max(max[k],p[k])}
+  const [a,b,c]=pts.map(p=>p.map((x,k)=>x-p0[k]));
+  volume+=(a[0]*(b[1]*c[2]-b[2]*c[1])+a[1]*(b[2]*c[0]-b[0]*c[2])+a[2]*(b[0]*c[1]-b[1]*c[0]))/6;
+  for(let k=0;k<3;k++){const s=pts[k].join(','),e=pts[(k+1)%3].join(','),key=s<e?s+'|'+e:e+'|'+s,old=edges.get(key)||[0,0];old[0]++;old[1]+=s<e?1:-1;edges.set(key,old)}
+ }
+ const closed=[...edges.values()].every(([n,d])=>n===2&&d===0);
+ const dimensions=max.map((x,i)=>x-min[i]);
+ return {dimensions,min,max,closed,volumeMm3:closed?Math.abs(volume):null,triangles:triangles.filter((_,i)=>i%Math.max(1,Math.ceil(triangles.length/2500))===0)};
+}
+export function estimatedMeshGrams(mesh,density,fraction,additional){
+ if(mesh.volumeMm3===null)throw Error('Open or inconsistent mesh: use slicer material values instead.');
+ requireNumber(density,'Density',.1,10);requireNumber(fraction,'Effective solid fraction',0,100);requireNumber(additional,'Additional material');
+ return mesh.volumeMm3/1000*density*fraction/100+additional;
+}
+).test(a.used_g)||!finite(Number(a.used_g)))throw Error('Sliced plate lacks valid per-filament grams.');
    filaments.push(Number(a.used_g));if(filaments.length>60)throw Error('Too many filament entries.');
   }
   const seconds=fields.prediction===undefined?null:durationSeconds(fields.prediction);
