@@ -7,7 +7,7 @@ test('exact supplied Adsterra snippet uses a controlled automatic loader',()=>{
  const html=socialBarMarkup(options);
  assert.ok(html.includes('<template id="adsterra-social-bar-template"><script data-cfasync="false" src="'+SOCIAL_BAR_SRC+'"></script></template>'));
  assert.equal(html.split(SOCIAL_BAR_SRC).length,2);
- assert.match(html,/data-ad-allow/);assert.match(html,/data-ad-deny/);
+ assert.match(html,/<details hidden id="ad-preferences"/);assert.doesNotMatch(html,/<details[^>]*\bopen(?:\s|>)/);assert.match(html,/data-ad-allow/);assert.match(html,/data-ad-deny/);
  assert.equal(SOCIAL_BAR_SRC,"https://bauval.org/14/e662b99b6840f9b7302e06fcccd2d17c");
 });
 test('no ad markup on staging, 404 or emergency-disabled builds',()=>{
